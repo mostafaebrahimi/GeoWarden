@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=GeoWarden tray
+Comment=GeoWarden status icon
+Exec=geowarden tray
+Icon=geowarden
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=3

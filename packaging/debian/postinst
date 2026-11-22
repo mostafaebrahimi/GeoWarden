@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+case "$1" in
+  configure)
+    mkdir -p /etc/geowarden /var/lib/geowarden
+    if [ -d /run/systemd/system ]; then
+      systemctl daemon-reload || true
+      systemctl enable geowarden.service >/dev/null 2>&1 || true
+      systemctl restart geowarden.service || true
+    fi
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+      gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
+    fi
+    if command -v update-desktop-database >/dev/null 2>&1; then
+      update-desktop-database -q /usr/share/applications || true
+    fi
+    ;;
+esac
+exit 0

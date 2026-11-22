@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+if [ -d /run/systemd/system ]; then
+  systemctl stop geowarden.service || true
+  if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    systemctl disable geowarden.service >/dev/null 2>&1 || true
+  fi
+fi
+# Belt and braces: never leave blocking rules behind.
+/usr/bin/geowardend --lift || true
+pkill -f "/usr/bin/geowarden (tray|gui)" 2>/dev/null || true
+exit 0

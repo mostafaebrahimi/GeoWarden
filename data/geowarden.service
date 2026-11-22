@@ -1,0 +1,27 @@
+[Unit]
+Description=GeoWarden location guard for AI services
+Documentation=file:///usr/share/doc/geowarden/README.md
+Wants=network-online.target
+After=network-online.target nftables.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/geowardend
+ExecStopPost=/usr/bin/geowardend --lift
+Restart=on-failure
+RestartSec=5
+RuntimeDirectory=geowarden
+RuntimeDirectoryMode=0755
+StateDirectory=geowarden
+ConfigurationDirectory=geowarden
+# Hardening that still allows editing /etc/hosts, browser policies, nftables and the clock zone.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

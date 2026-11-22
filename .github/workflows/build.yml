@@ -1,0 +1,90 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ubuntu:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        run: python3 -m unittest tests.test_core tests.test_reopen tests.test_macos -v
+      - name: Build .deb
+        run: ./scripts/build-deb.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geowarden-ubuntu
+          path: dist/*.deb
+
+  macos:
+    runs-on: macos-14
+    env:
+      PY: /Library/Frameworks/Python.framework/Versions/3.12/bin/python3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install universal2 Python (python.org)
+        run: |
+          curl -fsSL -o python.pkg https://www.python.org/ftp/python/3.12.8/python-3.12.8-macos11.pkg
+          sudo installer -pkg python.pkg -target /
+          "$PY" -m pip install --upgrade pip
+          "$PY" -m pip install pyinstaller==6.11.1
+
+      - name: Unit tests (on macOS)
+        run: '"$PY" -m unittest tests.test_core tests.test_reopen tests.test_macos -v'
+
+      - name: Build .pkg
+        run: PYTHON="$PY" macos/build.sh
+
+      - name: Install and exercise the package
+        run: |
+          set -x
+          sudo installer -pkg dist/GeoWarden-*-macos-universal.pkg -target /
+          sleep 8
+          geowarden status
+          # Require a country the runner is not in, unpause, and expect real blocking rules.
+          geowarden set-country IS
+          geowarden resume
+          for i in $(seq 1 20); do geowarden json | grep -q '"state": "blocked"' && break; sleep 3; done
+          geowarden status
+          grep -q "GeoWarden managed block" /etc/hosts
+          sudo pfctl -a com.apple/geowarden -s rules | grep -q geowarden_block
+          if curl -sS -m 10 -o /dev/null https://claude.ai; then echo "claude.ai still reachable"; exit 1; fi
+          # Pausing must lift everything again.
+          geowarden pause
+          for i in $(seq 1 20); do geowarden json | grep -q '"state": "paused"' && break; sleep 3; done
+          sleep 3
+          if grep -q "GeoWarden managed block" /etc/hosts; then echo "hosts block left behind"; exit 1; fi
+          test -z "$(sudo pfctl -a com.apple/geowarden -s rules 2>/dev/null)"
+          sudo "/Library/Application Support/GeoWarden/uninstall.sh"
+          test ! -e /Applications/GeoWarden.app
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geowarden-macos
+          path: |
+            dist/*.pkg
+            dist/*.sha256
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ubuntu, macos]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            out/geowarden-ubuntu/*.deb
+            out/geowarden-macos/*.pkg
+            out/geowarden-macos/*.sha256

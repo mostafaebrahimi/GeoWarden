@@ -1,0 +1,24 @@
+#!/bin/bash
+SUPPORT="/Library/Application Support/GeoWarden"
+DAEMON=/Library/LaunchDaemons/io.github.geowarden.daemon.plist
+AGENT=/Library/LaunchAgents/io.github.geowarden.menubar.plist
+
+mkdir -p "$SUPPORT/state" /usr/local/bin
+chown -R root:wheel "$SUPPORT"
+chmod 755 "$SUPPORT/bin/"*
+chown root:wheel "$DAEMON" "$AGENT"
+chmod 644 "$DAEMON" "$AGENT"
+ln -sf "$SUPPORT/bin/geowarden" /usr/local/bin/geowarden
+
+launchctl bootout system/io.github.geowarden.daemon 2>/dev/null || true
+launchctl bootstrap system "$DAEMON"
+
+# Start the menu-bar app for whoever is logged in now (it also starts at every login).
+user=$(stat -f %Su /dev/console)
+if [ -n "$user" ] && [ "$user" != "root" ] && [ "$user" != "_mbsetupuser" ]; then
+  uid=$(id -u "$user")
+  launchctl bootout "gui/$uid/io.github.geowarden.menubar" 2>/dev/null || true
+  launchctl bootstrap "gui/$uid" "$AGENT" 2>/dev/null || true
+  launchctl asuser "$uid" /usr/bin/open -a /Applications/GeoWarden.app --args --open || true
+fi
+exit 0

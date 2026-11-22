@@ -1,0 +1,5 @@
+#!/bin/bash
+# Stop an existing copy; the service lifts every rule when it stops.
+launchctl bootout system/io.github.geowarden.daemon 2>/dev/null || true
+pkill -x GeoWarden 2>/dev/null || true
+exit 0

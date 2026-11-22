@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=GeoWarden
+Name[fa]=GeoWarden
+Comment=Allow Claude only from the country and time zone you choose
+Comment[fa]=Claude را فقط از کشور و منطقه زمانی انتخابی شما مجاز کنید
+Exec=geowarden gui
+Icon=geowarden
+Terminal=false
+Categories=Network;Security;Utility;
+Keywords=claude;vpn;geo;firewall;timezone;
+StartupNotify=true

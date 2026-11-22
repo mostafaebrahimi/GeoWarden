@@ -1,0 +1,137 @@
+import json
+import os
+import tempfile
+import unittest
+
+from geowarden import config, geo
+from geowarden.daemon import Guard
+from geowarden.enforce import processes
+from geowarden.gui import reopen
+
+
+def fake_proc(root, pid, exe, argv, cwd, env, tty="/dev/pts/3", ppid=1):
+    d = os.path.join(root, str(pid))
+    os.makedirs(os.path.join(d, "fd"))
+    with open(os.path.join(d, "cmdline"), "wb") as fh:
+        fh.write(b"\0".join(a.encode() for a in argv) + b"\0")
+    with open(os.path.join(d, "environ"), "wb") as fh:
+        fh.write(b"\0".join(f"{k}={v}".encode() for k, v in env.items()) + b"\0")
+    with open(os.path.join(d, "stat"), "w") as fh:
+        fh.write(f"{pid} (claude) S {ppid} 0 0\n")
+    os.symlink(exe, os.path.join(d, "exe"))
+    os.symlink(cwd, os.path.join(d, "cwd"))
+    os.symlink(tty, os.path.join(d, "fd", "0"))
+
+
+class DescribeTests(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.cfgdir = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.cfgdir, "sessions"))
+        self.provider = processes.LinuxProcs(self.root)
+
+    def proc(self, pid):
+        return self.provider.snapshot()[pid]
+
+    def test_claude_code_session_from_session_file(self):
+        with open(os.path.join(self.cfgdir, "sessions", "4242.json"), "w") as fh:
+            json.dump({"sessionId": "abc-123", "cwd": "/work/proj", "kind": "interactive", "name": "proj"}, fh)
+        fake_proc(self.root, 4242, "/home/u/.local/share/claude/versions/2.1.0", ["claude"], "/tmp",
+                  {"CLAUDE_CONFIG_DIR": self.cfgdir, "GNOME_TERMINAL_SCREEN": "/x"})
+        rec = processes.describe(self.proc(4242), self.provider)
+        self.assertEqual(rec["kind"], "claude-code")
+        self.assertEqual(rec["session_id"], "abc-123")
+        self.assertEqual(rec["cwd"], "/work/proj")
+        self.assertEqual(rec["terminal"], "gnome-terminal")
+        self.assertEqual(rec["uid"], os.getuid())
+
+    def test_resume_flag_fallback_and_print_mode_skipped(self):
+        fake_proc(self.root, 10, "/x/claude/versions/1", ["claude", "--resume", "zzz"], "/tmp",
+                  {"CLAUDE_CONFIG_DIR": self.cfgdir})
+        self.assertEqual(processes.describe(self.proc(10), self.provider)["session_id"], "zzz")
+        fake_proc(self.root, 11, "/x/claude/versions/1", ["claude", "-p", "hi"], "/tmp",
+                  {"CLAUDE_CONFIG_DIR": self.cfgdir}, tty="pipe:[1]")
+        self.assertIsNone(processes.describe(self.proc(11), self.provider))
+
+    def test_sdk_sessions_not_reopened(self):
+        with open(os.path.join(self.cfgdir, "sessions", "12.json"), "w") as fh:
+            json.dump({"sessionId": "s", "kind": "sdk"}, fh)
+        fake_proc(self.root, 12, "/x/claude/versions/1", ["claude"], "/tmp", {"CLAUDE_CONFIG_DIR": self.cfgdir})
+        self.assertIsNone(processes.describe(self.proc(12), self.provider))
+
+    def test_helpers_skipped_parent_described(self):
+        fake_proc(self.root, 20, "/usr/lib/claude-desktop/electron", ["claude-desktop"], "/tmp", {})
+        fake_proc(self.root, 21, "/usr/lib/claude-desktop/electron", ["claude-desktop", "--type=renderer"],
+                  "/tmp", {}, ppid=20)
+        procs = self.provider.snapshot()
+        from geowarden import services
+        found = processes.find_matching([services.CLAUDE.matches_process], procs)
+        self.assertEqual(set(found), {20, 21})
+        self.assertEqual(found[21].ppid, 20)
+
+
+class PlanTests(unittest.TestCase):
+    def test_gnome_terminal_resume(self):
+        rec = {"kind": "claude-code", "session_id": "abc", "cwd": "/tmp", "terminal": "gnome-terminal"}
+        argv, cwd = reopen.plan(rec, which=lambda n: f"/usr/bin/{n}")
+        self.assertEqual(argv[:3], ["gnome-terminal", "--working-directory=/tmp", "--"])
+        self.assertIn("--resume abc; exec", argv[-1])
+        self.assertEqual(cwd, "/tmp")
+
+    def test_continue_when_no_session_and_missing_cwd(self):
+        rec = {"kind": "claude-code", "session_id": None, "cwd": "/does/not/exist", "terminal": None}
+        argv, cwd = reopen.plan(rec, which=lambda n: "/usr/bin/konsole" if n == "konsole" else None)
+        self.assertEqual(argv[0], "konsole")
+        self.assertIn("--continue", argv[-1])
+        self.assertEqual(cwd, os.path.expanduser("~"))
+
+    def test_no_terminal(self):
+        self.assertIsNone(reopen.plan({"kind": "claude-code", "cwd": "/tmp"}, which=lambda n: None))
+
+
+class FakeProcLayer:
+    name = "processes"
+
+    def __init__(self, records):
+        self.closed_records = records
+        self.last_closed = len(records)
+
+    def is_applied(self):
+        return False
+
+    def apply(self):
+        pass
+
+    def lift(self):
+        pass
+
+
+class GuardClosedTests(unittest.TestCase):
+    def test_closed_sessions_per_owner_and_forget(self):
+        import geowarden.daemon as d
+        tmp = tempfile.mkdtemp()
+        old = d.STATE_DIR
+        d.STATE_DIR = tmp
+        try:
+            path = os.path.join(tmp, "config.json")
+            config.save({**config.DEFAULTS, "paused": False}, path)
+            recs = [{"id": "code:1000:a", "uid": 1000, "closed_at": 9e12},
+                    {"id": "code:1001:b", "uid": 1001, "closed_at": 9e12}]
+            country = {"v": "BR"}
+            g = Guard(config_path=path, layers=[FakeProcLayer(recs)],
+                      lookup=lambda: geo.GeoResult("1.1.1.1", country["v"], "t"),
+                      zone_getter=lambda: "America/New_York", zone_setter=lambda z: None)
+            g.check_once()
+            self.assertEqual([r["id"] for r in g.snapshot(1000)["closed"]], ["code:1000:a"])
+            self.assertEqual(g.snapshot(None)["closed"], [])
+            g.handle("forget_closed", {"ids": ["code:1000:a", "code:1001:b"]}, uid=1000)
+            self.assertEqual(g.snapshot(1000)["closed"], [])
+            self.assertEqual(len(g.snapshot(1001)["closed"]), 1)  # another user's entry survives
+            g2 = Guard(config_path=path, layers=[], lookup=g.lookup, zone_getter=g.zone_getter)
+            self.assertEqual(len(g2.snapshot(1001)["closed"]), 1)  # persisted
+        finally:
+            d.STATE_DIR = old
+
+
+if __name__ == "__main__":
+    unittest.main()
