@@ -97,7 +97,13 @@ def same_zone(a: str, b: str, zoneinfo: str = ZONEINFO) -> bool:
         return False
     pa, pb = os.path.join(zoneinfo, a), os.path.join(zoneinfo, b)
     try:
-        return os.path.samefile(pa, pb)
+        if os.path.samefile(pa, pb):
+            return True
+        # macOS ships aliases as separate copies rather than links: compare the rules.
+        if os.path.getsize(pa) != os.path.getsize(pb):
+            return False
+        with open(pa, "rb") as fa, open(pb, "rb") as fb:
+            return fa.read() == fb.read()
     except OSError:
         return False
 
