@@ -25,7 +25,7 @@ jobs:
           path: dist/*.deb
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     env:
       PY: /Library/Frameworks/Python.framework/Versions/3.12/bin/python3
     steps:
