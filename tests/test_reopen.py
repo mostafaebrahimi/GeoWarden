@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 import tempfile
 import unittest
 
@@ -104,10 +105,10 @@ class PlanTests(unittest.TestCase):
     def test_batch_mixed_terminals_and_desktop(self):
         recs = [{"kind": "claude-code", "session_id": "a", "cwd": "/tmp", "terminal": "konsole"},
                 {"kind": "claude-code", "session_id": "b", "cwd": "/tmp", "terminal": "konsole"},
-                {"kind": "claude-desktop", "exe": "/bin/true", "argv": ["claude-desktop"]}]
+                {"kind": "claude-desktop", "exe": sys.executable, "argv": ["claude-desktop"]}]
         launches = reopen.plan_all(recs, which=lambda n: f"/usr/bin/{n}")
         # konsole can't add tabs from the command line: one window per session, plus Desktop
-        self.assertEqual([l[0][0] for l in launches], ["konsole", "konsole", "/bin/true"])
+        self.assertEqual([l[0][0] for l in launches], ["konsole", "konsole", sys.executable])
 
     def test_batch_xfce_uses_tabs(self):
         recs = [{"kind": "claude-code", "session_id": s, "cwd": "/tmp", "terminal": "xfce4-terminal"} for s in "xy"]
