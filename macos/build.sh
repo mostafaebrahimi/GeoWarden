@@ -27,7 +27,10 @@ cp geowarden/data/iso3166.tab "$APP/Contents/Resources/"
 codesign --force --deep --sign - "$APP"   # ad-hoc: required to run on Apple Silicon
 
 echo "==> Service and CLI (PyInstaller, universal2)"
-for name in geowardend geowarden; do
+# Entry scripts must not be named after the package: a script called geowarden.py would
+# shadow the geowarden package inside the frozen binary ("No module named 'geowarden.cli'").
+for spec in geowardend:geowardend geowarden:geowarden_cli; do
+  name=${spec%%:*} entry=${spec#*:}
   "$PY" -m PyInstaller --noconfirm --onefile --name "$name" --target-arch universal2 \
     --paths "$ROOT_DIR" \
     --add-data "$ROOT_DIR/geowarden/locales:geowarden/locales" \
@@ -35,7 +38,7 @@ for name in geowardend geowarden; do
     --hidden-import geowarden.enforce.pf \
     --exclude-module gi --exclude-module geowarden.gui \
     --distpath "$OUT/dist" --workpath "$OUT/work" --specpath "$OUT/spec" \
-    "macos/entry/$name.py"
+    "macos/entry/$entry.py"
 done
 
 echo "==> Package"
