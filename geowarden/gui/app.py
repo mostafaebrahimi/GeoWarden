@@ -608,7 +608,7 @@ class WardenApp(Gtk.Application):
         def forget_then_open():
             # Acknowledge first so a slow poll can never open the same session twice.
             protocol.call("forget_closed", ids=ids)
-            return [r for r in records if reopen.reopen(r)]
+            return reopen.reopen_all(records)    # one window, a tab per session
 
         def done(_opened):
             self._reopening = False

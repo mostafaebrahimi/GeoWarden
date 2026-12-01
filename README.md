@@ -95,8 +95,9 @@ Anyone can read the status. Changing settings requires membership of the `sudo`,
 
 Before closing a Claude Code session, GeoWarden records its session ID and folder from
 `~/.claude/sessions/<pid>.json`, plus the terminal it ran in. When the location matches again
-(green), the tray app reopens each session in a new terminal window with
-`claude --resume <id>`, and relaunches Claude Desktop if it was open. Sessions that ran
+(green), the tray app reopens them with `claude --resume <id>`: all at once in a single terminal
+window, one tab per session (GNOME Terminal and Xfce Terminal; other terminals get a window
+per session), and relaunches Claude Desktop if it was open. Sessions that ran
 non-interactively (`claude -p`, SDK runs) are not reopened. Each user can only see and reopen
 their own sessions. Turn this off under **Settings → Reopen closed Claude sessions**. The tray app
 must be running for sessions to reopen; it starts automatically when you log in.

@@ -85,6 +85,37 @@ class PlanTests(unittest.TestCase):
         self.assertIn("--continue", argv[-1])
         self.assertEqual(cwd, os.path.expanduser("~"))
 
+    def test_batch_opens_one_gnome_terminal_window_with_tabs(self):
+        recs = [{"kind": "claude-code", "session_id": sid, "cwd": "/tmp", "terminal": "gnome-terminal"}
+                for sid in ("a1", "b2", "c3")]
+        launches = reopen.plan_all(recs, which=lambda n: f"/usr/bin/{n}")
+        self.assertEqual(len(launches), 1)
+        argv, cwd, opened = launches[0]
+        self.assertEqual(argv[0], "gnome-terminal")
+        self.assertEqual(argv.count("--window"), 1)
+        self.assertEqual(argv.count("--tab"), 2)
+        self.assertNotIn("--", argv)
+        cmds = [a for a in argv if a.startswith("--command=")]
+        self.assertEqual(len(cmds), 3)
+        self.assertIn("--resume a1", cmds[0])
+        self.assertIn("--resume c3", cmds[2])
+        self.assertEqual(opened, recs)
+
+    def test_batch_mixed_terminals_and_desktop(self):
+        recs = [{"kind": "claude-code", "session_id": "a", "cwd": "/tmp", "terminal": "konsole"},
+                {"kind": "claude-code", "session_id": "b", "cwd": "/tmp", "terminal": "konsole"},
+                {"kind": "claude-desktop", "exe": "/bin/true", "argv": ["claude-desktop"]}]
+        launches = reopen.plan_all(recs, which=lambda n: f"/usr/bin/{n}")
+        # konsole can't add tabs from the command line: one window per session, plus Desktop
+        self.assertEqual([l[0][0] for l in launches], ["konsole", "konsole", "/bin/true"])
+
+    def test_batch_xfce_uses_tabs(self):
+        recs = [{"kind": "claude-code", "session_id": s, "cwd": "/tmp", "terminal": "xfce4-terminal"} for s in "xy"]
+        (argv, _, _), = reopen.plan_all(recs, which=lambda n: f"/usr/bin/{n}")
+        self.assertEqual(argv[:2], ["xfce4-terminal", "--window"])
+        self.assertIn("--tab", argv)
+        self.assertEqual(argv.count("-e"), 2)
+
     def test_no_terminal(self):
         self.assertIsNone(reopen.plan({"kind": "claude-code", "cwd": "/tmp"}, which=lambda n: None))
 
