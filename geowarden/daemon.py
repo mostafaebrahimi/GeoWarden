@@ -20,6 +20,7 @@ import time
 from . import CONFIG_PATH, IS_MAC, SOCKET_PATH, STATE_DIR, __version__
 from . import config as config_mod
 from . import geo, services, timezones
+from .closed_sessions import ClosedSessions
 from .enforce import BrowserPolicyLayer, FirewallLayer, HostsLayer, InternetKillSwitchLayer, ProcessLayer
 
 log = logging.getLogger("geowardend")
@@ -69,8 +70,12 @@ class Guard:
         self.stopping = threading.Event()
         self.activity: collections.deque = collections.deque(maxlen=100)
         self.applied: set[str] = set()
-        # Apps closed while blocked, reopened by the owner's tray app once allowed again.
-        self.closed: list[dict] = self._load_closed()
+        # Apps closed while blocked: resumed by the terminal's own shell, or else reopened
+        # by the owner's tray app once allowed again.
+        self.sessions = ClosedSessions(os.path.join(STATE_DIR, "closed-sessions.json"))
+        for layer in self.layers:
+            if hasattr(layer, "recorder"):
+                layer.recorder = self.sessions.remember
         self.status: dict = {"state": "starting", "reasons": [], "ip": None, "country": None,
                              "provider": None, "zone": None, "last_check": None, "errors": []}
         self._was_blocked: bool | None = None
@@ -149,8 +154,6 @@ class Guard:
                         self.note("activity.layer_note", "warning", layer=layer.name, note=msg)
                     if getattr(layer, "last_closed", 0):
                         self.note("activity.closed_processes", count=layer.last_closed)
-                    for record in getattr(layer, "closed_records", []) or []:
-                        self._remember_closed(record)
                 elif layer.name in self.applied or layer.is_applied():
                     layer.lift()
                     self.applied.discard(layer.name)
@@ -170,40 +173,6 @@ class Guard:
                 errors.append(f"{layer.name}: {exc}")
                 self.note("activity.layer_failed", "error", layer=layer.name, error=str(exc)[:300])
         return errors
-
-    # ----- closed sessions ----------------------------------------------
-    CLOSED_MAX_AGE = 7 * 24 * 3600
-
-    def _closed_path(self) -> str:
-        return os.path.join(STATE_DIR, "closed-sessions.json")
-
-    def _load_closed(self) -> list[dict]:
-        try:
-            with open(self._closed_path(), encoding="utf-8") as fh:
-                data = json.load(fh)
-        except (OSError, ValueError):
-            return []
-        cutoff = time.time() - self.CLOSED_MAX_AGE
-        return [r for r in data if isinstance(r, dict) and r.get("closed_at", 0) > cutoff]
-
-    def _save_closed(self) -> None:
-        try:
-            os.makedirs(STATE_DIR, exist_ok=True)
-            path = self._closed_path()
-            with open(path + ".tmp", "w", encoding="utf-8") as fh:
-                json.dump(self.closed, fh)
-            os.chmod(path + ".tmp", 0o600)
-            os.replace(path + ".tmp", path)
-        except OSError:
-            pass
-
-    def _remember_closed(self, record: dict) -> None:
-        self.closed = [r for r in self.closed if r.get("id") != record.get("id")]
-        self.closed.append(record)
-        self._save_closed()
-
-    def closed_for(self, uid: int | None) -> list[dict]:
-        return [r for r in self.closed if uid is not None and r.get("uid") == uid]
 
     def _save_applied(self) -> None:
         try:
@@ -244,7 +213,7 @@ class Guard:
         with self.lock:
             return {
                 # Only the caller's own closed sessions: folders and ids are private.
-                "closed": self.closed_for(uid),
+                "closed": self.sessions.for_uid(uid),
                 "version": __version__,
                 "config": json.loads(json.dumps(self.cfg)),
                 "status": dict(self.status),
@@ -264,12 +233,18 @@ class Guard:
         if command == "forget_closed":
             # Owners acknowledge sessions they reopened (or dismissed).
             ids = set(params.get("ids") or [])
-            with self.lock:
-                self.closed = [r for r in self.closed if not (r.get("uid") == uid and r.get("id") in ids)]
-                self._save_closed()
-                if ids:
-                    self.note("activity.reopened", count=len(ids))
+            self.sessions.forget(uid, ids)
+            if ids:
+                self.note("activity.reopened", count=len(ids))
             return {}
+        if command == "claim_closed":
+            # A terminal's shell takes back the session closed in it, to resume it right there.
+            if not self.cfg["reopen_closed_sessions"]:
+                return {"record": None}
+            record = self.sessions.claim(uid, str(params.get("tty") or ""))
+            if record:
+                self.note("activity.reopened", count=1)
+            return {"record": record}
         if command == "check":
             self.wake.set()
             return {}

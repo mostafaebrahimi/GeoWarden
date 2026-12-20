@@ -220,7 +220,7 @@ def describe(proc: Proc, provider) -> dict | None:
     terminal = next((name for var, value, name in TERMINAL_HINTS
                      if var in env and (value is None or env[var] == value)), None)
     record = {"uid": proc.uid, "cwd": cwd, "exe": proc.exe, "argv": proc.argv,
-              "terminal": terminal, "closed_at": time.time()}
+              "terminal": terminal, "tty": proc.tty, "closed_at": time.time()}
 
     if _is_desktop(proc):
         record.update(kind="claude-desktop", id=f"desktop:{proc.uid}")
@@ -244,7 +244,11 @@ def describe(proc: Proc, provider) -> dict | None:
 
 
 class ProcessLayer:
-    """Unlike the other layers this acts on every check while blocked; lifting is a no-op."""
+    """Unlike the other layers this acts on every check while blocked; lifting is a no-op.
+
+    `recorder` receives a description of each app before it is closed, so the record already
+    exists when the shell that ran it looks for it.
+    """
 
     name = "processes"
 
@@ -253,7 +257,7 @@ class ProcessLayer:
         self.grace = grace_seconds
         self.provider = provider or default_provider()
         self.last_closed = 0
-        self.closed_records: list[dict] = []
+        self.recorder: Callable[[dict], None] = lambda record: None
 
     def is_applied(self) -> bool:
         return False
@@ -261,7 +265,6 @@ class ProcessLayer:
     def apply(self) -> None:
         found = find_matching(self.matchers, self.provider.snapshot())
         self.last_closed = 0
-        self.closed_records = []
         for pid, proc in found.items():
             if proc.ppid in found:
                 continue  # a helper of an app we already handle (Electron children, etc.)
@@ -270,7 +273,7 @@ class ProcessLayer:
             except Exception:
                 record = None
             if record:
-                self.closed_records.append(record)
+                self.recorder(record)
         for pid in found:
             try:
                 os.kill(pid, signal.SIGTERM)

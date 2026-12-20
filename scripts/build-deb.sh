@@ -14,7 +14,7 @@ install -d "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/usr/lib/geowarden" \
   "$ROOT/usr/share/doc/geowarden"
 
 python3 scripts/make_icons.py data/icons
-( cd . && find geowarden -name '__pycache__' -prune -o -type f \( -name '*.py' -o -name '*.json' -o -name '*.tab' \) -print ) |
+( cd . && find geowarden -name '__pycache__' -prune -o -type f \( -name '*.py' -o -name '*.json' -o -name '*.tab' -o -name '*.sh' \) -print ) |
   while read -r f; do install -D -m 0644 "$f" "$ROOT/usr/lib/geowarden/$f"; done
 install -m 0755 data/bin/geowarden data/bin/geowardend "$ROOT/usr/bin/"
 install -m 0644 data/geowarden.service "$ROOT/lib/systemd/system/"

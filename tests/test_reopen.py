@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -76,8 +77,28 @@ class PlanTests(unittest.TestCase):
         rec = {"kind": "claude-code", "session_id": "abc", "cwd": "/tmp", "terminal": "gnome-terminal"}
         argv, cwd = reopen.plan(rec, which=lambda n: f"/usr/bin/{n}")
         self.assertEqual(argv[:3], ["gnome-terminal", "--working-directory=/tmp", "--"])
-        self.assertIn("--resume abc; exec", argv[-1])
+        self.assertIn("claude --resume abc;", argv[-1])
+        self.assertIn("; exec", argv[-1])
         self.assertEqual(cwd, "/tmp")
+
+    def test_resume_goes_through_shell_function_when_defined(self):
+        # A tab the tray reopens must resume via the GeoWarden `claude` function, so the next
+        # close is resumed in that same tab too.
+        script = reopen.resume_script({"session_id": "abc"}, "/nonexistent/claude", "true")
+        out = subprocess.run(["bash", "-c", 'claude() { echo "function $*"; }; ' + script],
+                             capture_output=True, text=True, timeout=10).stdout
+        self.assertEqual(out.strip(), "function --resume abc")
+
+    def test_resume_falls_back_to_binary_path(self):
+        bindir = tempfile.mkdtemp()
+        binary = os.path.join(bindir, "claude-bin")
+        with open(binary, "w") as fh:
+            fh.write('#!/bin/sh\necho "binary $*"\n')
+        os.chmod(binary, 0o755)
+        script = reopen.resume_script({"session_id": "abc"}, binary, "true")
+        out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10,
+                             env={"PATH": "/usr/bin:/bin"}).stdout
+        self.assertEqual(out.strip(), "binary --resume abc")
 
     def test_continue_when_no_session_and_missing_cwd(self):
         rec = {"kind": "claude-code", "session_id": None, "cwd": "/does/not/exist", "terminal": None}
@@ -125,14 +146,16 @@ class FakeProcLayer:
     name = "processes"
 
     def __init__(self, records):
-        self.closed_records = records
+        self.records = records
         self.last_closed = len(records)
+        self.recorder = None
 
     def is_applied(self):
         return False
 
     def apply(self):
-        pass
+        for record in self.records:
+            self.recorder(record)
 
     def lift(self):
         pass

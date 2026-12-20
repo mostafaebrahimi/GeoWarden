@@ -73,6 +73,9 @@
     "location.search": "Search countries…",
     "layer.internet": "Block ALL internet access (kill switch; local network still works)",
     "settings.internet_warning": "Kill switch: every app loses internet while blocked, not just Claude. Your local network and the system itself (for the location check and VPN reconnection) keep working.",
-    "overview.internet_cut": "Internet access is cut off (kill switch)"
+    "overview.internet_cut": "Internet access is cut off (kill switch)",
+    "resume.waiting": "this Claude session was closed because the location check failed. It resumes here when the location matches again (Ctrl+C to stop waiting).",
+    "resume.ready": "the location matches again, resuming the Claude session.",
+    "resume.cancelled": "stopped waiting. Resume the session later with: {command}"
   }
 }

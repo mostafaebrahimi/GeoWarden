@@ -27,9 +27,14 @@ def claude_binary(record: dict) -> str:
 
 
 def resume_script(record: dict, claude: str, shell: str) -> str:
-    """Shell snippet run in the new terminal; leaves a shell open after Claude exits."""
+    """Shell snippet run in the new terminal; leaves a shell open after Claude exits.
+
+    `claude` by name is preferred: with `geowarden shell-init` loaded it is the shell function,
+    so a later close is resumed in this same tab. The binary path is the fallback."""
     session = record.get("session_id")
-    resume = f"{shlex.quote(claude)} --resume {shlex.quote(session)}" if session else f"{shlex.quote(claude)} --continue"
+    args = f"--resume {shlex.quote(session)}" if session else "--continue"
+    resume = (f"if command -v claude >/dev/null 2>&1; then claude {args}; "
+              f"else {shlex.quote(claude)} {args}; fi")
     return f"{resume}; exec {shlex.quote(shell)}"
 
 

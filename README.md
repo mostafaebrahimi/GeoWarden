@@ -102,6 +102,21 @@ non-interactively (`claude -p`, SDK runs) are not reopened. Each user can only s
 their own sessions. Turn this off under **Settings → Reopen closed Claude sessions**. The tray app
 must be running for sessions to reopen; it starts automatically when you log in.
 
+### Resume in the same terminal tab
+
+To get a session back in the tab it was closed in, next to your other tabs, instead of in a new
+window, add this line to `~/.bashrc` or `~/.zshrc` and open a new terminal:
+
+```bash
+eval "$(geowarden shell-init)"
+```
+
+It defines a small `claude` shell function. When GeoWarden closes the session, the tab's shell
+claims it, waits (`GeoWarden: … resumes here when the location matches again`), and runs
+`claude --resume <id>` in the same tab once the location matches. Press Ctrl+C to stop waiting.
+A claimed session isn't reopened again by the tray app. Sessions whose tab was closed still
+reopen in a new window as before.
+
 ## Protection layers
 
 | Layer | What it does | How it is undone |
@@ -133,6 +148,7 @@ If something was ever left behind, run `sudo geowardend --lift` to remove every 
 
 ```bash
 python3 -m unittest tests.test_core       # pure-Python tests, no root needed
+python3 -m unittest tests.test_same_tab   # same-tab resume (needs bash; zsh optional)
 python3 scripts/make_icons.py data/icons  # regenerate icons
 ```
 

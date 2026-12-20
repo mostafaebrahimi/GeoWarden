@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Unit tests
-        run: python3 -m unittest tests.test_core tests.test_reopen tests.test_macos -v
+        run: python3 -m unittest tests.test_core tests.test_reopen tests.test_macos tests.test_same_tab -v
       - name: Build .deb
         run: ./scripts/build-deb.sh
       - uses: actions/upload-artifact@v4
@@ -39,7 +39,7 @@ jobs:
           "$PY" -m pip install pyinstaller==6.11.1
 
       - name: Unit tests (on macOS)
-        run: '"$PY" -m unittest tests.test_core tests.test_reopen tests.test_macos -v'
+        run: '"$PY" -m unittest tests.test_core tests.test_reopen tests.test_macos tests.test_same_tab -v'
 
       - name: Build .pkg
         run: PYTHON="$PY" macos/build.sh

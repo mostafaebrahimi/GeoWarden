@@ -28,6 +28,18 @@ def _print_status(snap: dict, t: Translator) -> None:
     print(f"  layers applied: {', '.join(snap['applied']) or 'none'}")
 
 
+def _await_resume(tty: str) -> int:
+    from .shell.resumer import SameTabResumer
+    try:
+        session = SameTabResumer().run(tty)
+    except KeyboardInterrupt:
+        return 130
+    if session is None:
+        return 1
+    print(session)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="geowarden", description="GeoWarden for Ubuntu")
     parser.add_argument("--version", action="version", version=__version__)
@@ -43,7 +55,19 @@ def main(argv: list[str] | None = None) -> int:
     p_country.add_argument("code")
     p_tz = sub.add_parser("set-timezone", help="set the system time zone")
     p_tz.add_argument("zone")
+    sub.add_parser("shell-init", help="print the bash/zsh function that resumes closed sessions in place; "
+                                      "add  eval \"$(geowarden shell-init)\"  to ~/.bashrc or ~/.zshrc")
+    p_await = sub.add_parser("await-resume", help="used by the shell function: wait to resume a session "
+                                                  "GeoWarden closed on this terminal")
+    p_await.add_argument("--tty", required=True)
     args = parser.parse_args(argv)
+
+    if args.cmd == "shell-init":
+        from .shell import snippet
+        print(snippet.text(), end="")
+        return 0
+    if args.cmd == "await-resume":
+        return _await_resume(args.tty)
 
     if args.cmd in (None, "gui", "tray"):
         if sys.platform == "darwin":
